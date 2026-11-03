@@ -1,0 +1,15 @@
+# Demo identity directory. Roles/clearance are looked up server-side from here;
+# clients only present an API key. Replace with OIDC/JWT + IdP groups in production.
+# Clearance levels: public < internal < confidential < restricted
+tenants:
+  acme:
+    users:
+      alice: {roles: [hr],               clearance: restricted,   api_key: acme-alice-dev-key}
+      bob:   {roles: [engineer],         clearance: internal,     api_key: acme-bob-dev-key}
+      carol: {roles: [executive],        clearance: restricted,   api_key: acme-carol-dev-key}
+      dave:  {roles: [intern],           clearance: public,       api_key: acme-dave-dev-key}
+      erin:  {roles: [finance],          clearance: confidential, api_key: acme-erin-dev-key}
+      frank: {roles: [admin, auditor],   clearance: confidential, api_key: acme-frank-dev-key}
+  globex:
+    users:
+      gina:  {roles: [engineer, auditor], clearance: confidential, api_key: globex-gina-dev-key}

@@ -1,0 +1,34 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Web UI (demo mode)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["prag.api:app", "--host", "127.0.0.1", "--port", "8000"],
+      "env": { "PRAG_DEMO_MODE": "1" },
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "justMyCode": true
+    },
+    {
+      "name": "Ingest sample docs",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "prag.cli",
+      "args": ["ingest", "--reset"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe"
+    },
+    {
+      "name": "CLI demo",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "prag.cli",
+      "args": ["demo"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe"
+    }
+  ]
+}
