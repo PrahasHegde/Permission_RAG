@@ -1,4 +1,4 @@
-"""The public demo: read-only, visitors kept apart, daily limits, hosted embeddings, Vercel specifics."""
+"""The public demo: read-only, visitors kept apart, daily limits, embeddings without Ollama, Vercel specifics."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
@@ -8,11 +8,12 @@ from fastapi.testclient import TestClient
 
 from prag.api import create_app
 from prag.background import purge_demo
-from prag.config import Settings
+from prag.config import BASE_DIR, Settings
 from prag.db import Database
-from prag.embeddings import CachedEmbedder, OpenAICompatEmbedder
+from prag.embeddings import BuiltinEmbedder, CachedEmbedder, OpenAICompatEmbedder
 from prag.errors import RateLimited
 from prag.llm import LLMError
+from prag.ingest import load_documents
 from prag.quota import DailyQuota
 from prag.services import build_services
 from tests.conftest import FakeEmbedder
@@ -156,7 +157,7 @@ def test_settings_on_vercel(monkeypatch):
     assert Settings.from_env().embed_provider == "ollama"
     monkeypatch.setenv("VERCEL", "1")
     s = Settings.from_env()
-    assert s.app_db == "postgresql://x/y" and s.embed_provider == "ai_gateway" and s.index_dir is None and s.min_similarity == 0.35
+    assert s.app_db == "postgresql://x/y" and s.embed_provider == "builtin" and s.index_dir is None and s.min_similarity == 0.5
     with pytest.raises(ValueError, match="PRAG_QDRANT_URL"):  # an index in memory would miss changes made elsewhere
         build_services(replace(s, public_demo=False), embedder=FakeEmbedder(), llm=object())
 
@@ -169,6 +170,23 @@ def test_unconfigured_server_says_so_without_details(monkeypatch):
     assert r.status_code == 503 and "log" in r.json()["detail"]
 
 
+def test_builtin_model_finds_the_right_document(settings):
+    e = BuiltinEmbedder(BASE_DIR / "data" / "models")
+    docs = list(load_documents(settings.docs_dir))
+    vectors = e.embed_documents([f"{d.title}\n\n{d.text}" for d in docs])
+    assert all(len(v) == 384 for v in e.embed_documents(["", "long " * 2000]))  # nothing, and more than the model's limit
+
+    def scores(question):
+        q = e.embed_query(question)
+        return {d.doc_id: sum(a * b for a, b in zip(q, v)) for d, v in zip(docs, vectors)}
+    for question, expected in (("how much does a staff engineer earn", "salary"), ("how much vacation time is there", "handbook"),
+                               ("are we buying another company", "q3")):
+        s = scores(question)
+        best = max(s, key=s.get)
+        assert expected in best and s[best] > 0.5, s
+    assert max(scores("best pizza recipe").values()) < 0.5
+
+
 def test_hosted_embeddings_and_cache(database):
     calls = []
 
@@ -177,7 +195,7 @@ def test_hosted_embeddings_and_cache(database):
         calls.append(body["input"])
         assert request.headers["authorization"] == "Bearer k" and body["model"] == "alibaba/qwen3-embedding-0.6b"
         return httpx.Response(200, json={"data": [{"index": i, "embedding": [float(len(t))]} for i, t in enumerate(body["input"])][::-1]})
-    api = OpenAICompatEmbedder("ai_gateway", "https://gw/v1", "k", "alibaba/qwen3-embedding-0.6b", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    api = OpenAICompatEmbedder("openai_compatible", "https://gw/v1", "k", "alibaba/qwen3-embedding-0.6b", http=httpx.Client(transport=httpx.MockTransport(handler)))
     e = CachedEmbedder(api, Database(database("cache")))
     assert e.embed_documents(["a", "bbb", "a"]) == [[1.0], [3.0], [1.0]] and calls == [["a", "bbb"]]
     assert e.embed_documents(["bbb", "cc"]) == [[3.0], [2.0]] and calls[1:] == [["cc"]]

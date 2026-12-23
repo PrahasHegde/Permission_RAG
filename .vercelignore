@@ -7,6 +7,7 @@
 __pycache__
 storage
 tests
+scripts
 web
 data/sso.yaml
 *.db

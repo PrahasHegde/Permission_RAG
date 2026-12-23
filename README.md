@@ -9,7 +9,7 @@ Every model is open-weight:
 | Part | Tool |
 |---|---|
 | LLM | **Groq free tier** serving `qwen/qwen3.8-27b` (when you add a key), otherwise local `qwen2.5:7b` via Ollama |
-| Embeddings | `nomic-embed-text` via Ollama, local. On Vercel: `qwen3-embedding-0.6b` through Vercel AI Gateway |
+| Embeddings | `nomic-embed-text` via Ollama, local. On Vercel: `bge-small-en-v1.5`, built into the app |
 | Vector store | Qdrant (embedded by default, or a Qdrant server via `PRAG_QDRANT_URL`) |
 | Audit log | SQLite or PostgreSQL, hash-chained |
 | Accounts, documents, conversations | SQLite (`storage/app.db`) or PostgreSQL |
@@ -39,7 +39,7 @@ On first run it creates `.venv`, builds the React UI, pulls the models it needs,
 
 The status button at the top right shows the active provider and whether the key and model check out.
 
-**Privacy note for hosted LLMs:** only the prompt leaves your machine. That is the question plus the chunks *this user is already authorized to read*. Unauthorized chunks never reach any model, and embeddings are computed locally unless you set `PRAG_EMBED_PROVIDER` or deploy to Vercel.
+**Privacy note for hosted LLMs:** only the prompt leaves your machine. That is the question plus the chunks *this user is already authorized to read*. Unauthorized chunks never reach any model, and embeddings are computed inside your setup unless you choose a hosted service with `PRAG_EMBED_PROVIDER`.
 
 ### The UI
 
@@ -92,7 +92,7 @@ This runs a Qdrant server, so the CLI works while the app is running. The app li
 
 ### Deploy a public demo to Vercel
 
-The repository is ready to import: `vercel.json`, `pyproject.toml` and `.vercelignore` hold the configuration. The result is a public demo with the sample documents. Visitors pick a sample user without a password, can't change documents, users or settings, can't see each other's questions, and share a daily question limit.
+The repository is ready to import: `vercel.json`, `pyproject.toml` and `.vercelignore` hold the configuration. The result is a public demo with the sample documents. The embedding model is part of the app, so Groq's free key is the only model key you need. Visitors pick a sample user without a password, can't change documents, users or settings, can't see each other's questions, and share a daily question limit.
 
 1. **Push the code to GitHub**, including `prag/static/dist`. Vercel doesn't build the interface, so run `npm run build` in `web/` before committing interface changes. `.env` is ignored by Git and must stay that way.
 2. In Vercel, choose **Add New → Project** and import the repository. Leave the build settings as they are. Set these environment variables:
@@ -101,7 +101,6 @@ The repository is ready to import: `vercel.json`, `pyproject.toml` and `.verceli
    |---|---|
    | `PRAG_PUBLIC_DEMO` | `1` |
    | `GROQ_API_KEY` | A key from https://console.groq.com/keys. Use a separate one for the demo, so you can revoke it alone. |
-   | `AI_GATEWAY_API_KEY` | Created in Vercel under **AI Gateway → API Keys**. Computes the embeddings. The free monthly credit covers only some models; if `/health` or the logs report that this one needs credits, add a small amount (it costs $0.01 per million tokens). |
    | `CRON_SECRET` | A random text of 16 characters or more, for example from `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 
 3. **Add a database:** in the project, open **Storage**, create a **Neon** Postgres database in the region **Washington, D.C. (iad1)**, where `vercel.json` runs the app, and connect it to the project. This sets `DATABASE_URL`.
@@ -110,10 +109,11 @@ The repository is ready to import: `vercel.json`, `pyproject.toml` and `.verceli
 
 If something is missing, every page that needs data answers "The server isn't set up correctly", and the reason is in the project's **Logs**.
 
-- **First visit after a pause:** the search index lives in memory and is rebuilt when an instance starts. Document vectors are saved in the database, so only the very first start computes them.
+- **First visit after a pause:** the search index lives in memory and is rebuilt when an instance starts. The first request then takes a few seconds longer.
 - **Limits:** 300 questions a day in total and 40 per network address, reset at midnight UTC. Change them with `PRAG_DAILY_QUESTIONS` and `PRAG_DAILY_QUESTIONS_PER_VISITOR`. **Compare users** counts as 7. Groq's own limit per minute still applies, so several visitors at once may have to wait.
+- **English only:** the built-in embedding model doesn't understand other languages well.
 - **What is stored:** visitors' questions and answers are deleted 7 days after the last use by a daily job (`/cron`). The audit log keeps the questions permanently.
-- **Where data goes:** questions go to Groq and the AI Gateway, and everything is stored in Neon. Use sample documents only.
+- **Where data goes:** questions and the passages used to answer them go to Groq, and everything is stored in Neon. Use sample documents only.
 
 This setup is for the demo. For real company documents, use Docker or your own server. Running real accounts on Vercel also needs a Qdrant server (`PRAG_QDRANT_URL`, `PRAG_QDRANT_API_KEY`), and uploads there are limited to about 4.5 MB.
 
@@ -222,9 +222,10 @@ Set in `.env` or as environment variables, which take precedence.
 |---|---|---|
 | `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | auto | See above |
 | `PRAG_EMBED_MODEL`, `OLLAMA_HOST` | `nomic-embed-text`, localhost | After changing the model, run `ingest --reset` |
-| `PRAG_EMBED_PROVIDER`, `PRAG_EMBED_BASE_URL`, `PRAG_EMBED_API_KEY`, `AI_GATEWAY_API_KEY` | `ollama` (`ai_gateway` on Vercel) | `openai_compatible` uses the address and key given here |
+| `PRAG_EMBED_PROVIDER` | `ollama` (`builtin` on Vercel) | `builtin`: small English model inside the app, no Ollama. `openai_compatible`: a hosted service. After a change, run `ingest --reset`. |
+| `PRAG_EMBED_BASE_URL`, `PRAG_EMBED_API_KEY` | none | For `openai_compatible` |
 | `PRAG_TOP_K` | 5 | Passages per question |
-| `PRAG_MIN_SIMILARITY` | 0.44 for nomic, 0.35 for qwen3-embedding, else 0 | Less similar passages are dropped. Tune it on your own documents. |
+| `PRAG_MIN_SIMILARITY` | 0.44 for nomic, 0.5 for the built-in model, 0.35 for qwen3-embedding, else 0 | Less similar passages are dropped. Tune it on your own documents. |
 | `PRAG_LEXICAL_MAX_CHUNKS` | 5000 | Keyword search is skipped for users who can read more chunks than this |
 | `PRAG_STORAGE_DIR`, `PRAG_QDRANT_URL`, `PRAG_QDRANT_API_KEY` | `storage/`, embedded | |
 | `PRAG_DATABASE_URL` | SQLite | A `postgresql://` address. Needs `PRAG_QDRANT_URL` too, except in the public demo. On Vercel, `DATABASE_URL` works as well. |

@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from .background import AuditForwarder, Worker, purge_conversations, purge_demo
 from .access_requests import AccessRequestService
 from .audit import AuditLog
-from .config import MODEL_CANDIDATES, Settings
+from .config import BASE_DIR, MODEL_CANDIDATES, Settings
 from .conversations import ConversationService
 from .db import Database
 from .documents import DocumentService
-from .embeddings import CachedEmbedder, OpenAICompatEmbedder
+from .embeddings import BuiltinEmbedder, CachedEmbedder, OpenAICompatEmbedder
 from .engine import is_postgres
 from .identity import Directory
 from .ingest import load_documents
@@ -60,9 +60,10 @@ def build_llm(s: Settings) -> LLM:
 def build_embedder(s: Settings, db: Database) -> Embedder:
     if s.embed_provider == "ollama":
         return OllamaEmbedder(s.embed_model, s.ollama_host)
+    if s.embed_provider == "builtin":
+        return BuiltinEmbedder(BASE_DIR / "data" / "models")
     if not (s.embed_api_key and s.embed_model and s.embed_base_url):
-        need = "AI_GATEWAY_API_KEY" if s.embed_provider == "ai_gateway" else "PRAG_EMBED_BASE_URL, PRAG_EMBED_API_KEY and PRAG_EMBED_MODEL"
-        raise ValueError(f"PRAG_EMBED_PROVIDER={s.embed_provider} needs {need}")
+        raise ValueError(f"PRAG_EMBED_PROVIDER={s.embed_provider} needs PRAG_EMBED_BASE_URL, PRAG_EMBED_API_KEY and PRAG_EMBED_MODEL")
     return CachedEmbedder(OpenAICompatEmbedder(s.embed_provider, s.embed_base_url, s.embed_api_key, s.embed_model), db)
 
 

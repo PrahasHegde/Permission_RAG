@@ -45,7 +45,7 @@ class Settings:
     llm_base_url: str | None
     llm_api_key: str | None
     llm_model_pinned: bool  # True when LLM_MODEL was set explicitly (never auto-substituted)
-    embed_provider: str  # "ollama" | "ai_gateway" | "openai_compatible"
+    embed_provider: str  # "ollama" | "builtin" | "openai_compatible"
     embed_model: str
     embed_base_url: str
     embed_api_key: str
@@ -118,15 +118,15 @@ class Settings:
 
 def _resolve_embedder(serverless: bool) -> tuple[str, str, str, str]:
     """(provider, model, base URL, key). Local Ollama unless told otherwise, or on Vercel, where it can't run."""
-    provider = (os.getenv("PRAG_EMBED_PROVIDER") or ("ai_gateway" if serverless else "ollama")).strip().lower()
+    provider = (os.getenv("PRAG_EMBED_PROVIDER") or ("builtin" if serverless else "ollama")).strip().lower()
     model = os.getenv("PRAG_EMBED_MODEL")
     if provider == "ollama":
         return provider, model or "nomic-embed-text", "", ""
-    if provider == "ai_gateway":
-        return provider, model or "alibaba/qwen3-embedding-0.6b", "https://ai-gateway.vercel.sh/v1", os.getenv("AI_GATEWAY_API_KEY", "")
+    if provider == "builtin":
+        return provider, "bge-small-en-v1.5", "", ""
     if provider == "openai_compatible":
         return provider, model or "", os.getenv("PRAG_EMBED_BASE_URL", ""), os.getenv("PRAG_EMBED_API_KEY", "")
-    raise ValueError(f"unknown PRAG_EMBED_PROVIDER {provider!r}; use ollama, ai_gateway or openai_compatible")
+    raise ValueError(f"unknown PRAG_EMBED_PROVIDER {provider!r}; use ollama, builtin or openai_compatible")
 
 
 def _default_cutoff(embed_model: str) -> float:
@@ -135,6 +135,8 @@ def _default_cutoff(embed_model: str) -> float:
     default only drops clear misses: losing a right answer is worse than an extra passage."""
     if "qwen3-embedding" in embed_model:  # right answers 0.40-0.71, unrelated questions below 0.19, wrong documents up to 0.36
         return 0.35
+    if "bge-small-en" in embed_model:  # right answers 0.56-0.79, unrelated questions below 0.50, wrong documents up to 0.64
+        return 0.5
     return 0.44 if "nomic-embed-text" in embed_model else 0.0
 
 

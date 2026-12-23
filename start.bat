@@ -12,7 +12,7 @@ if not exist ".venv\Scripts\python.exe" (
   python -m venv .venv || goto :fail
   ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt || goto :fail
 )
-".venv\Scripts\python.exe" -c "import pypdf, docx, multipart, jwt, cryptography" >nul 2>nul
+".venv\Scripts\python.exe" -c "import pypdf, docx, multipart, jwt, cryptography, psycopg" >nul 2>nul
 if errorlevel 1 (
   echo [setup] installing new dependencies...
   ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt || goto :fail

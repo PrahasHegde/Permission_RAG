@@ -140,7 +140,7 @@ The alternative is **fine-tuning**, which means training the model further on yo
 
 Computers can't compare meanings directly, so text is converted into numbers that can be compared. An **embedding model** turns a piece of text into a list of numbers, a **vector**. Texts with similar meaning get similar vectors, even when they share no words: "How much vacation do I get?" lands close to "Employees receive 25 days of paid time off".
 
-This application uses `nomic-embed-text`, which produces 768 numbers per text. (The [public demo on Vercel](#public-demo-on-vercel) uses `qwen3-embedding-0.6b` instead, because Ollama can't run there.) You can picture each text as a point in a space with 768 dimensions.
+This application uses `nomic-embed-text`, which produces 768 numbers per text. (The [public demo on Vercel](#public-demo-on-vercel) uses `bge-small-en-v1.5` with 384 numbers instead. It is small enough to run inside the app, since Ollama can't run there.) You can picture each text as a point in a space with 768 dimensions.
 
 **Cosine similarity** measures how closely two vectors point in the same direction:
 
@@ -154,7 +154,7 @@ A **vector database** stores the vectors and finds the ones nearest to the quest
 Two practical details:
 
 - **Task prefixes.** `nomic-embed-text` was trained with labels in front of the text, so documents are embedded as `search_document: …` and questions as `search_query: …`. Leaving these out makes results worse.
-- **Similarity scores aren't percentages of truth.** On the sample documents, correct passages scored as low as 0.45 and irrelevant ones as high as 0.64. No cutoff separates them cleanly, so the default (0.44) only removes clear misses. It is specific to this embedding model; tune it on your own documents. For `qwen3-embedding`, right answers scored 0.40 to 0.71 and wrong documents up to 0.36, so its default is 0.35.
+- **Similarity scores aren't percentages of truth.** On the sample documents, correct passages scored as low as 0.45 and irrelevant ones as high as 0.64. No cutoff separates them cleanly, so the default (0.44) only removes clear misses. It is specific to this embedding model; tune it on your own documents. For the built-in `bge-small-en-v1.5`, right answers scored 0.56 to 0.79 and unrelated questions below 0.50, so its default is 0.5.
 
 ## 6. Chunking
 
@@ -703,7 +703,7 @@ What leaves your machine (the public demo on Vercel is different, since everythi
 | Server | Python 3.11, FastAPI, Uvicorn | Typed request validation, streaming, generated API docs |
 | Vector database | Qdrant, embedded or as a server | Dependable filtering inside the search ([section 31](#31-design-decisions-and-lessons-learned)) |
 | Application data, audit log | SQLite, two separate files; or PostgreSQL | No extra server; real transactions. PostgreSQL where there is no disk or more than one instance. |
-| Embeddings | `nomic-embed-text` through Ollama | Good quality, runs on modest hardware, stays local |
+| Embeddings | `nomic-embed-text` through Ollama; or `bge-small-en-v1.5` inside the app, run with NumPy | Good quality, runs on modest hardware, stays local. The second needs no Ollama, but only handles English. |
 | Language model | Groq or any OpenAI-compatible host, or Ollama | Fast hosted answers or full privacy, your choice |
 | Sign-on | `pyjwt` with `cryptography` | Token verification by a maintained library |
 | File reading | `pypdf`, `python-docx` | PDF and Word |
@@ -723,10 +723,12 @@ permission_RAG/
 ├── data/
 │   ├── users.yaml             first accounts and demo users
 │   ├── sso.example.yaml       template for single sign-on
+│   ├── models/                built-in embedding model (31 MB, MIT license)
 │   └── docs/<tenant>/*.md     sample documents
 ├── prag/                      server, about 4,600 lines
 ├── web/src/                   interface, about 2,900 lines
-├── tests/                     189 test cases
+├── scripts/pack_bge.py       rebuilds and checks the built-in embedding model
+├── tests/                     190 test cases
 └── storage/                   your data (created at first start, never committed)
 ```
 
@@ -745,7 +747,7 @@ permission_RAG/
 | `identity.py`, `security.py`, `sso.py` | Accounts and limits on admins; passwords, tokens, rate limits; OpenID Connect |
 | `access_requests.py`, `analytics.py` | Request workflow; usage figures from the audit log |
 | `audit.py`, `background.py` | Hash-chained log; forwarding and retention |
-| `llm.py`, `embeddings.py` | Language model and Ollama clients; hosted embeddings and their cache |
+| `llm.py`, `embeddings.py`, `bge.py` | Language model and Ollama clients; the built-in embedding model, hosted embeddings and their cache |
 | `visitor.py`, `quota.py` | Public demo: keeping visitors apart and refusing changes; daily limits |
 | `engine.py`, `db.py`, `errors.py`, `config.py`, `services.py` | SQLite and PostgreSQL behind one interface; tables and migrations; error types; settings; wiring |
 | `middleware.py`, `deps.py`, `routes/`, `api.py` | Security headers and request limits; identifying the caller; endpoints; assembling the app |
@@ -854,7 +856,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/query -Headers @{ "X-API-Ke
 .venv\Scripts\python -m pytest
 ```
 
-Install `requirements-dev.txt` first. The 189 test cases need no network, no Ollama and no model. With `PRAG_TEST_DATABASE_URL` set, the same tests run on PostgreSQL; CI runs both. A fake embedder produces repeatable vectors, and a fake model records every prompt, so tests can check exactly what would have reached a real one.
+Install `requirements-dev.txt` first. The 190 test cases need no network, no Ollama and no model. With `PRAG_TEST_DATABASE_URL` set, the same tests run on PostgreSQL; CI runs both. A fake embedder produces repeatable vectors, and a fake model records every prompt, so tests can check exactly what would have reached a real one.
 
 | File | Verifies, among other things |
 |---|---|
@@ -864,7 +866,7 @@ Install `requirements-dev.txt` first. The 189 test cases need no network, no Oll
 | `test_documents.py` | Uploads, versions, old versions staying protected, rollback when indexing fails |
 | `test_accounts.py` | Passwords, sessions, API keys, rate limits, limits on admins, cross-site requests |
 | `test_enterprise.py` | Single sign-on against a simulated provider, including forged and replayed responses; sharing; masking; exposure; retention; signed forwarding |
-| `test_public_demo.py` | Visitors kept apart, changes refused, daily limits under simultaneous questions, start-up on Vercel settings, hosted embeddings |
+| `test_public_demo.py` | Visitors kept apart, changes refused, daily limits under simultaneous questions, start-up on Vercel settings, the built-in embedding model, hosted embeddings |
 | `test_audit.py` | Every kind of tampering is detected |
 | `test_api.py`, `test_config.py`, `test_llm.py` | Endpoints, settings, provider errors and retries |
 
@@ -883,6 +885,7 @@ The most valuable tests compare two independent things (filter against policy) o
 | **New chunk IDs on every change** | Avoids problems in the index when deleted IDs are reused. |
 | **Embeddings local, model optionally hosted** | A 4 GB graphics card needed about 26 seconds per answer, Groq 0.2 to 3 seconds. The document collection still never leaves the machine. |
 | **The demo's search index lives in memory** | Vercel has no permanent disk. The sample documents never change there, so each instance can build its own copy, and no vector database account is needed. With changing documents this would be unsafe: other instances wouldn't notice a removed permission. The app therefore refuses PostgreSQL without a Qdrant server outside the public demo. |
+| **The built-in embedding model runs in plain NumPy** | The usual library, `onnxruntime`, takes 76 MB. That pushed the app over the size at which Vercel leaves libraries out and downloads them at every start. The model is a standard BERT encoder, about 100 lines of code. Its tokenizer matched the original on 5,015 test texts, and its vectors have a cosine similarity of at least 0.998 to the original's. |
 | **Roles read from the database on every request** | Removing access applies to sessions that are already open. |
 | **Keyword statistics from readable chunks only** | Scores must not hint at hidden documents. The price is a scan per question, hence the 5,000-chunk limit. |
 | **Two audit entries for a streamed answer** | Words can't be recalled, so the release is recorded first and the outcome afterwards. |
@@ -909,8 +912,8 @@ Settings are read from `.env`; real environment variables take precedence.
 | `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `LLM_API_KEY` | none | Key of the chosen host |
 | `LLM_MODEL`, `LLM_BASE_URL` | automatic | Fix a model; address of a compatible server |
 | `OLLAMA_HOST`, `PRAG_EMBED_MODEL` | this machine, `nomic-embed-text` | After changing the embedding model, run `ingest --reset` |
-| `PRAG_EMBED_PROVIDER`, `PRAG_EMBED_BASE_URL`, `PRAG_EMBED_API_KEY`, `AI_GATEWAY_API_KEY` | `ollama`; `ai_gateway` on Vercel | Where embeddings are computed |
-| `PRAG_TOP_K`, `PRAG_MIN_SIMILARITY`, `PRAG_LEXICAL_MAX_CHUNKS` | 5, 0.44 (0.35 for qwen3-embedding), 5000 | See [section 16](#16-life-of-a-question) |
+| `PRAG_EMBED_PROVIDER`, `PRAG_EMBED_BASE_URL`, `PRAG_EMBED_API_KEY` | `ollama`; `builtin` on Vercel | Where embeddings are computed: `ollama`, `builtin` or `openai_compatible` |
+| `PRAG_TOP_K`, `PRAG_MIN_SIMILARITY`, `PRAG_LEXICAL_MAX_CHUNKS` | 5, 0.44 (0.5 for the built-in model), 5000 | See [section 16](#16-life-of-a-question) |
 | `PRAG_STORAGE_DIR`, `PRAG_DATABASE_URL`, `PRAG_QDRANT_URL`, `PRAG_QDRANT_API_KEY` | `storage/`, SQLite, embedded | Where data lives. PostgreSQL also needs a Qdrant server, except in the public demo. |
 | `PRAG_USERS_FILE`, `PRAG_DOCS_DIR`, `PRAG_SSO_FILE` | in `data/` | Input files |
 | `PRAG_PUBLIC_URL` | from the request | Address people use, such as `https://rag.example.com`. Set it for SSO behind a proxy. |
@@ -945,20 +948,19 @@ The steps are in [README.md](README.md#deploy-a-public-demo-to-vercel). This sec
 | On your machine | On Vercel | Reason |
 |---|---|---|
 | SQLite files | PostgreSQL (Neon) | No permanent disk |
-| Embeddings from Ollama | `qwen3-embedding-0.6b` through Vercel AI Gateway | No place to run a model |
+| Embeddings from Ollama | `bge-small-en-v1.5` inside the app | No Ollama there. This model is 31 MB and needs no graphics card, no key and no other company. |
 | Vector index on disk | Index in memory, rebuilt when an instance starts | No permanent disk; the documents are few and fixed |
 | Background thread | `/cron`, called once a day | Instances are frozen between requests |
 
 ```mermaid
 flowchart LR
-    V["Visitor"] --> F["Vercel function<br/>FastAPI + index in memory"]
-    F --> N[("Neon PostgreSQL<br/>app data, audit log,<br/>saved vectors")]
-    F -- "question" --> G["AI Gateway<br/>embeddings"]
+    V["Visitor"] --> F["Vercel function<br/>FastAPI, embedding model,<br/>index in memory"]
+    F --> N[("Neon PostgreSQL<br/>app data, audit log")]
     F -- "question and<br/>authorized passages" --> L["Groq<br/>answers"]
     C["Daily cron"] --> F
 ```
 
-At the first start, one instance imports the sample documents while others wait on a lock. Their vectors are saved in the table `embeddings`, so later starts only read them.
+At the first start, one instance imports the sample documents while others wait on a lock. Every instance then computes the vectors for its own index, which takes well under a second for the sample documents.
 
 Strangers share the sample accounts, so demo mode alone would let them read each other's questions, change documents and use up the model quota. The public demo adds:
 

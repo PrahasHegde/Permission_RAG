@@ -3,7 +3,7 @@ import type { Health } from "../api";
 import { cn } from "./ui";
 
 const PROVIDER_NAMES: Record<string, string> = {
-  ollama: "Ollama (local)", groq: "Groq", openrouter: "OpenRouter", ai_gateway: "Vercel AI Gateway", openai_compatible: "OpenAI-compatible",
+  ollama: "Ollama (local)", groq: "Groq", openrouter: "OpenRouter", builtin: "Built in", openai_compatible: "OpenAI-compatible",
 };
 
 export const providerName = (p?: string | null) => (p ? PROVIDER_NAMES[p] ?? p : "—");
@@ -51,8 +51,8 @@ export function ProviderCard({ health }: { health: Health | null }) {
         <div className="mb-1 flex items-center justify-between text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
           Embeddings <Dot ok={embeddings.ok} />
         </div>
-        <div className="flex items-center gap-1.5 font-medium text-zinc-800 dark:text-zinc-200"><Cpu className="size-3.5 text-emerald-500" />{embeddings.model}</div>
-        <div className="text-zinc-500">local · documents never leave this machine</div>
+        <div className="flex items-center gap-1.5 font-medium text-zinc-800 dark:text-zinc-200">{embeddings.provider === "openai_compatible" ? <Cloud className="size-3.5 text-sky-500" /> : <Cpu className="size-3.5 text-emerald-500" />}{embeddings.model}</div>
+        <div className="text-zinc-500">{embeddings.provider === "openai_compatible" ? "hosted · document text is sent to this service" : embeddings.provider === "builtin" ? "runs inside the app, no outside service" : "local · documents never leave this machine"}</div>
         {embeddings.detail && <div className="mt-1 text-rose-600 dark:text-rose-400">{embeddings.detail}</div>}
       </div>
       {llm.hosted ? (

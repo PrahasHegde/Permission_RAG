@@ -1,20 +1,41 @@
-"""Embeddings from a hosted OpenAI-compatible API, for places where Ollama can't run.
+"""Embeddings without Ollama: a small model inside this process, or a hosted OpenAI-compatible API.
 
-Unlike with Ollama, document text leaves the machine here."""
+Only the hosted one sends document text to another machine."""
 from __future__ import annotations
 
 import hashlib
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from .bge import BGE
 from .db import Database
 from .llm import Embedder, LLMError, _error_text, _retry_after
 
 # Qwen3 embedding models expect an instruction in front of questions, but not of documents.
 _QWEN_QUERY = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+
+
+class BuiltinEmbedder:
+    """bge-small-en-v1.5 on the CPU, from the files in data/models. No key, no other service. English only."""
+
+    model = "bge-small-en-v1.5"
+    _QUERY = "Represent this sentence for searching relevant passages: "
+
+    def __init__(self, models_dir: Path):
+        self._bge = BGE(models_dir / self.model)
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._bge.embed(t).tolist() for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed_documents([self._QUERY + text])[0]
+
+    def health(self) -> dict[str, Any]:
+        return {"provider": "builtin", "model": self.model, "ok": True, "detail": None}
 
 
 class OpenAICompatEmbedder:
