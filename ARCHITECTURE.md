@@ -715,7 +715,7 @@ What leaves your machine (the public demo on Vercel is different, since everythi
 
 ```
 permission_RAG/
-├── ARCHITECTURE.md, README.md
+├── ARCHITECTURE.md, README.md, docs/
 ├── start.bat                  one-click start in demo mode (Windows)
 ├── Dockerfile, docker-compose.yml, .github/workflows/ci.yml
 ├── vercel.json, .vercelignore, pyproject.toml   Vercel deployment
@@ -941,7 +941,7 @@ Settings are read from `.env`; real environment variables take precedence.
 
 ### Public demo on Vercel
 
-The steps are in [README.md](README.md#deploy-a-public-demo-to-vercel). This section explains what is different there and why.
+The steps are in [docs/deployment.md](docs/deployment.md#deploy-a-public-demo-to-vercel). This section explains what is different there and why.
 
 **Serverless** hosting starts an instance of the app when requests arrive, freezes or removes it afterwards, and may run several at once. There is no permanent disk, no graphics card and no room for background work. So each part that relied on one permanent machine has a replacement:
 
