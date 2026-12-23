@@ -1,14 +1,15 @@
+# A leading slash means "only at the top level". Without it, "docs" would also match data/docs, which the app needs.
 .env
 .env.*
-.venv
-.vscode
-.github
+/.venv
+/.vscode
+/.github
 .pytest_cache
 __pycache__
-storage
-tests
-docs
-scripts
-web
-data/sso.yaml
+/storage
+/tests
+/docs
+/scripts
+/web
+/data/sso.yaml
 *.db

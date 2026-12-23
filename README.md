@@ -146,7 +146,7 @@ Commit `prag/static/dist` after interface changes, because Vercel doesn't build 
 
 ### What the tests prove
 
-CI runs 192 test cases on every push to `main`, on both SQLite and PostgreSQL. Among other things, they show that:
+CI runs 193 test cases on every push to `main`, on both SQLite and PostgreSQL. Among other things, they show that:
 
 - for every sample user, the search returns exactly the documents the access policy allows;
 - no unauthorized text reaches a prompt, even with a prompt-injection question;

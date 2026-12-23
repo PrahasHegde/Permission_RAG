@@ -728,7 +728,7 @@ permission_RAG/
 ├── prag/                      server, about 4,600 lines
 ├── web/src/                   interface, about 2,900 lines
 ├── scripts/pack_bge.py       rebuilds and checks the built-in embedding model
-├── tests/                     192 test cases
+├── tests/                     193 test cases
 └── storage/                   your data (created at first start, never committed)
 ```
 
@@ -856,7 +856,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/query -Headers @{ "X-API-Ke
 .venv\Scripts\python -m pytest
 ```
 
-Install `requirements-dev.txt` first. The 192 test cases need no network, no Ollama and no model. With `PRAG_TEST_DATABASE_URL` set, the same tests run on PostgreSQL; CI runs both. A fake embedder produces repeatable vectors, and a fake model records every prompt, so tests can check exactly what would have reached a real one.
+Install `requirements-dev.txt` first. The 193 test cases need no network, no Ollama and no model. With `PRAG_TEST_DATABASE_URL` set, the same tests run on PostgreSQL; CI runs both. A fake embedder produces repeatable vectors, and a fake model records every prompt, so tests can check exactly what would have reached a real one.
 
 | File | Verifies, among other things |
 |---|---|
