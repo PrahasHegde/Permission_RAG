@@ -12,6 +12,7 @@ from .db import Database
 from .documents import DocumentService
 from .embeddings import BuiltinEmbedder, CachedEmbedder, OpenAICompatEmbedder
 from .engine import is_postgres
+from .errors import SetupError
 from .identity import Directory
 from .ingest import load_documents
 from .llm import LLM, Embedder, OllamaEmbedder, OllamaLLM, OpenAICompatLLM
@@ -51,7 +52,7 @@ def build_llm(s: Settings) -> LLM:
         return OllamaLLM(s.llm_model, s.ollama_host)
     missing = [n for n, v in (("API key", s.llm_api_key), ("LLM_MODEL", s.llm_model), ("LLM_BASE_URL", s.llm_base_url)) if not v]
     if missing:
-        raise ValueError(f"LLM_PROVIDER={s.llm_provider} needs {', '.join(missing)} in .env (see .env.example)")
+        raise SetupError(f"LLM_PROVIDER={s.llm_provider} needs {', '.join(missing)} in .env (see .env.example)")
     candidates = [] if s.llm_model_pinned else MODEL_CANDIDATES.get(s.llm_provider, [])
     return OpenAICompatLLM(s.llm_provider, s.llm_base_url, s.llm_api_key, s.llm_model,  # type: ignore[arg-type]
                            fallback_models=candidates)
@@ -63,16 +64,19 @@ def build_embedder(s: Settings, db: Database) -> Embedder:
     if s.embed_provider == "builtin":
         return BuiltinEmbedder(BASE_DIR / "data" / "models")
     if not (s.embed_api_key and s.embed_model and s.embed_base_url):
-        raise ValueError(f"PRAG_EMBED_PROVIDER={s.embed_provider} needs PRAG_EMBED_BASE_URL, PRAG_EMBED_API_KEY and PRAG_EMBED_MODEL")
+        raise SetupError(f"PRAG_EMBED_PROVIDER={s.embed_provider} needs PRAG_EMBED_BASE_URL, PRAG_EMBED_API_KEY and PRAG_EMBED_MODEL")
     return CachedEmbedder(OpenAICompatEmbedder(s.embed_provider, s.embed_base_url, s.embed_api_key, s.embed_model), db)
 
 
 def _check(s: Settings) -> None:
     if s.serverless and not is_postgres(s.app_db):
-        raise ValueError("no database: connect a Postgres database to the project so that DATABASE_URL is set")
+        raise SetupError("There is no database yet. In the Vercel project, open Storage, create a Neon database, connect it to this project "
+                         "so that DATABASE_URL is set, then redeploy.")
+    if s.serverless and s.llm_provider == "ollama":
+        raise SetupError("There is no language model yet. In the Vercel project, add the environment variable GROQ_API_KEY, then redeploy.")
     if is_postgres(s.app_db) and not s.qdrant_url and not s.public_demo:
         # Other processes wouldn't notice a revoked permission in an index that lives in this one's memory.
-        raise ValueError("PostgreSQL needs PRAG_QDRANT_URL as well, unless PRAG_PUBLIC_DEMO=1")
+        raise SetupError("PostgreSQL needs PRAG_QDRANT_URL as well, unless PRAG_PUBLIC_DEMO=1")
 
 
 def build_services(settings: Settings | None = None, embedder: Embedder | None = None, llm: LLM | None = None,
@@ -106,7 +110,7 @@ def build_services(settings: Settings | None = None, embedder: Embedder | None =
         jobs.append(("demo clean-up", 3600, lambda: purge_demo(db)))
     if s.audit_webhook_url:
         if len(s.audit_webhook_secret) < 16:
-            raise ValueError("PRAG_AUDIT_WEBHOOK_URL needs PRAG_AUDIT_WEBHOOK_SECRET (16 characters or more)")
+            raise SetupError("PRAG_AUDIT_WEBHOOK_URL needs PRAG_AUDIT_WEBHOOK_SECRET (16 characters or more)")
         jobs.append(("audit forwarding", 15, AuditForwarder(audit, db, s.audit_webhook_url, s.audit_webhook_secret).run))
     pipeline = RAGPipeline(store, llm, audit, top_k=s.top_k, audit_store_answer=s.audit_store_answer,
                            min_similarity=s.min_similarity, lexical_max_chunks=s.lexical_max_chunks,

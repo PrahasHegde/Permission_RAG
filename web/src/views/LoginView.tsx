@@ -10,8 +10,15 @@ export function LoginView({ onSignedIn }: { onSignedIn: (p: Profile) => void }) 
   const [busy, setBusy] = useState(false);
   const [personas, setPersonas] = useState<User[]>([]);
   const [publicDemo, setPublicDemo] = useState<boolean | null>(null); // null = still checking
-  useEffect(() => { api<Health>("/health").then((h) => setPublicDemo(h.public_demo)).catch(() => setPublicDemo(false)); }, []);
-  useEffect(() => { api<User[]>("/demo/users").then(setPersonas).catch(() => {}); }, []);
+  const [down, setDown] = useState<string | null>(null); // why the server can't be used
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setDown(null);
+    api<Health>("/health").then((h) => {
+      setPublicDemo(h.public_demo);
+      if (h.demo_mode) api<User[]>("/demo/users").then(setPersonas).catch((e) => setErr((e as Error).message));
+    }).catch((e) => setDown((e as Error).message));
+  }, [attempt]);
 
   const org = form.tenant_id.trim();
   useEffect(() => { if (location.search) history.replaceState(null, "", "/"); }, []);
@@ -47,7 +54,12 @@ export function LoginView({ onSignedIn }: { onSignedIn: (p: Profile) => void }) 
             {methods.password && <Button variant={methods.sso ? "secondary" : "primary"} loading={busy} className="w-full">Sign in</Button>}
           </form>
         </Card>}
-        {publicDemo === null && <div className="flex justify-center"><Spinner className="size-6" /></div>}
+        {down && <Card className="p-6 text-center">
+          <h2 role="alert" className="text-sm font-semibold">The server isn&apos;t ready</h2>
+          <p className="mt-2 text-sm text-zinc-500">{down}</p>
+          <Button variant="secondary" className="mt-4" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        </Card>}
+        {publicDemo === null && !down && <div className="flex justify-center"><Spinner className="size-6" /></div>}
         {publicDemo && err && <p role="alert" className="text-center text-sm text-rose-600 dark:text-rose-400">{err}</p>}
         {personas.length > 0 && (
           <Card className="mt-4 p-4">

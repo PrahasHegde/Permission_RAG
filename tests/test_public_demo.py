@@ -162,12 +162,20 @@ def test_settings_on_vercel(monkeypatch):
         build_services(replace(s, public_demo=False), embedder=FakeEmbedder(), llm=object())
 
 
-def test_unconfigured_server_says_so_without_details(monkeypatch):
+def test_unconfigured_server_says_what_is_missing_but_no_values(monkeypatch):
     monkeypatch.setenv("VERCEL", "1")
     for k in ("DATABASE_URL", "POSTGRES_URL", "PRAG_DATABASE_URL"):
         monkeypatch.delenv(k, raising=False)
     r = TestClient(create_app()).get("/health")
-    assert r.status_code == 503 and "log" in r.json()["detail"]
+    assert r.status_code == 503 and "no database" in r.json()["detail"]
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@x/y")
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    r = TestClient(create_app()).get("/health")
+    assert r.status_code == 503 and "GROQ_API_KEY" in r.json()["detail"] and "secret" not in r.text
+    app = create_app()
+    monkeypatch.setenv("PRAG_TOP_K", "secret")  # other errors may quote a value
+    r = TestClient(app).get("/health")
+    assert r.status_code == 503 and "log" in r.json()["detail"] and "secret" not in r.text
 
 
 def test_builtin_model_finds_the_right_document(settings):

@@ -107,7 +107,7 @@ The repository is ready to import: `vercel.json`, `pyproject.toml` and `.verceli
 4. **Deploy** (or redeploy, if the first deployment ran before the database existed).
 5. **Check:** `https://<your project>.vercel.app/health` should show `"ok": true` for `llm` and `embeddings`. Then ask "What are the salary bands for senior engineers?" as alice and as dave. Only alice should get an answer.
 
-If something is missing, every page that needs data answers "The server isn't set up correctly", and the reason is in the project's **Logs**.
+If something is missing, the sign-in page says "The server isn't ready" and names it. Other errors are in the project's **Logs**. After changing variables or connecting the database, **redeploy**: running deployments keep their old settings. If you gave the database a custom prefix when connecting it, set `PRAG_DATABASE_URL` to the same address yourself.
 
 - **First visit after a pause:** the search index lives in memory and is rebuilt when an instance starts. The first request then takes a few seconds longer.
 - **Limits:** 300 questions a day in total and 40 per network address, reset at midnight UTC. Change them with `PRAG_DAILY_QUESTIONS` and `PRAG_DAILY_QUESTIONS_PER_VISITOR`. **Compare users** counts as 7. Groq's own limit per minute still applies, so several visitors at once may have to wait.

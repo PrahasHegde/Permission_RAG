@@ -9,6 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Header, HTTPException, Request
 
+from .errors import SetupError
 from .models import User
 from .services import Services, build_services
 from .store import StoreLockedError
@@ -29,6 +30,9 @@ def get_services(request: Request) -> Services:
                         built.worker.start()
                     state.services = built
                 except StoreLockedError as e:
+                    raise HTTPException(503, str(e)) from e
+                except SetupError as e:
+                    log.error("can't start: %s", e)
                     raise HTTPException(503, str(e)) from e
                 except ValueError as e:
                     log.error("can't start: %s", e)
