@@ -10,6 +10,10 @@ from pathlib import Path
 
 import pytest
 
+# Results must not depend on the developer's .env. Empty values win over it and count as "not set".
+for _name in ("LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+    os.environ[_name] = ""
+
 from prag.config import BASE_DIR, Settings
 from prag.db import Database
 from prag.identity import Directory

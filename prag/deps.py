@@ -37,6 +37,9 @@ def get_services(request: Request) -> Services:
                 except ValueError as e:
                     log.error("can't start: %s", e)
                     raise HTTPException(503, "The server isn't set up correctly. Its log says what is missing.") from e
+                except Exception as e:  # e.g. from the database: its message may contain addresses, so it only goes to the log
+                    log.exception("can't start")
+                    raise HTTPException(503, f"The server couldn't start ({type(e).__name__}). Its log has the details.") from e
     return state.services
 
 

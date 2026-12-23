@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .engine import APP, make_engine
+from .errors import SetupError
 
 # One entry per schema version; the database records how many have been applied.
 # Never edit a released entry: append a new one.
@@ -102,10 +103,15 @@ def now() -> str:
 class Database:
     def __init__(self, target: Path | str):
         self.engine = make_engine(target, APP)
+        if self.engine.postgres:
+            self.engine.check()
         with self.tx() as c:  # two processes starting together must not both migrate
             done = self._version(c)
             if done > len(MIGRATIONS):
                 raise RuntimeError(f"the database was written by a newer version of this app (schema {done})")
+            if done == 0 and self.engine.postgres and c.execute("SELECT to_regclass('users') AS t").fetchone()["t"]:
+                raise SetupError("The connected database already holds another application's tables. Create a new, empty database, "
+                                 "connect that one to this project, then redeploy.")
             for script in MIGRATIONS[done:]:
                 for statement in _statements(script):
                     c.execute(statement)

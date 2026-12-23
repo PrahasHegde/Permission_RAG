@@ -11,7 +11,8 @@ from prag.background import purge_demo
 from prag.config import BASE_DIR, Settings
 from prag.db import Database
 from prag.embeddings import BuiltinEmbedder, CachedEmbedder, OpenAICompatEmbedder
-from prag.errors import RateLimited
+from prag.engine import is_postgres, make_engine
+from prag.errors import RateLimited, SetupError
 from prag.llm import LLMError
 from prag.ingest import load_documents
 from prag.quota import DailyQuota
@@ -153,6 +154,7 @@ def test_settings_on_vercel(monkeypatch):
     for k in ("PRAG_DATABASE_URL", "POSTGRES_URL", "PRAG_EMBED_PROVIDER", "PRAG_EMBED_MODEL", "PRAG_QDRANT_URL", "PRAG_MIN_SIMILARITY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql://x/y")
+    monkeypatch.setenv("GROQ_API_KEY", "k")
     assert not str(Settings.from_env().app_db).startswith("postgresql")  # elsewhere it may belong to another program
     assert Settings.from_env().embed_provider == "ollama"
     monkeypatch.setenv("VERCEL", "1")
@@ -176,6 +178,32 @@ def test_unconfigured_server_says_what_is_missing_but_no_values(monkeypatch):
     monkeypatch.setenv("PRAG_TOP_K", "secret")  # other errors may quote a value
     r = TestClient(app).get("/health")
     assert r.status_code == 503 and "log" in r.json()["detail"] and "secret" not in r.text
+
+
+def test_start_up_failures_are_explained_without_leaking(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("PRAG_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.delenv("PRAG_DATABASE_URL", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@127.0.0.1:1/x")  # nothing listens there
+    r = TestClient(create_app()).get("/health")
+    assert r.status_code == 503 and "can't be reached" in r.json()["detail"] and "secret" not in r.text
+
+    def broken():
+        raise RuntimeError("secret")
+    monkeypatch.setattr("prag.deps.build_services", broken)
+    r = TestClient(create_app()).get("/health")
+    assert r.status_code == 503 and "RuntimeError" in r.json()["detail"] and "secret" not in r.text
+
+
+def test_refuses_a_database_of_another_application(database):
+    target = database("other")
+    if not is_postgres(target):
+        pytest.skip("PostgreSQL only")
+    with make_engine(target, 1).transaction() as c:
+        c.execute("CREATE TABLE users (id INTEGER)")
+    with pytest.raises(SetupError, match="another application"):
+        Database(target)
 
 
 def test_builtin_model_finds_the_right_document(settings):

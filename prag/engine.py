@@ -5,10 +5,15 @@ Write transactions are serialized on both: the audit chain and version numbers d
 """
 from __future__ import annotations
 
+import logging
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterator
+
+from .errors import SetupError
+
+log = logging.getLogger("prag.engine")
 
 # Advisory lock numbers. A thread holding APP may take AUDIT, never the other way round.
 APP, AUDIT, STARTUP = 7301, 7302, 7303
@@ -61,12 +66,23 @@ class PostgresEngine:
         from psycopg.rows import dict_row
         from psycopg_pool import ConnectionPool
 
-        self.lock = lock
+        self.lock, self.url = lock, url
         # Small pool that survives a paused serverless function: connections are checked before use.
         # Client-side parameters and no prepared statements, so transaction poolers (PgBouncer) work.
         self.pool = ConnectionPool(url, min_size=0, max_size=4, max_idle=60, timeout=20, open=True, check=ConnectionPool.check_connection,
                                    kwargs={"autocommit": True, "row_factory": dict_row, "cursor_factory": psycopg.ClientCursor,
                                            "prepare_threshold": None, "connect_timeout": 10})
+
+    def check(self) -> None:
+        """One direct attempt, because the pool would keep trying for 20 seconds and then hide the reason."""
+        import psycopg
+
+        try:
+            psycopg.connect(self.url, connect_timeout=10).close()
+        except psycopg.Error as e:
+            log.error("can't connect to the database: %s", e)
+            raise SetupError("The database can't be reached. Check DATABASE_URL and that the database is running. "
+                             "The server's log has the details.") from e
 
     @contextmanager
     def connection(self) -> Iterator["_PgConnection"]:
