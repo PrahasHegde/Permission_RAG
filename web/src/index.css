@@ -1,9 +1,21 @@
-@import "tailwindcss";
+@import "tailwindcss" theme(static);
+@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-brand-50: var(--color-indigo-50);
+  --color-brand-100: var(--color-indigo-100);
+  --color-brand-200: var(--color-indigo-200);
+  --color-brand-300: var(--color-indigo-300);
+  --color-brand-400: var(--color-indigo-400);
+  --color-brand-500: var(--color-indigo-500);
+  --color-brand-600: var(--color-indigo-600);
+  --color-brand-700: var(--color-indigo-700);
+  --color-brand-800: var(--color-indigo-800);
+  --color-brand-900: var(--color-indigo-900);
+  --color-brand-950: var(--color-indigo-950);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
   --animate-fade-in: fade-in 0.18s ease-out;
   --animate-slide-in: slide-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -14,13 +26,31 @@
 html, body, #root { height: 100%; }
 body { @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100; }
 
+/* accent colors a workspace can choose (prag/workspace.py) */
+[data-accent="blue"] { --color-brand-50: var(--color-blue-50); --color-brand-100: var(--color-blue-100); --color-brand-200: var(--color-blue-200); --color-brand-300: var(--color-blue-300); --color-brand-400: var(--color-blue-400); --color-brand-500: var(--color-blue-500); --color-brand-600: var(--color-blue-600); --color-brand-700: var(--color-blue-700); --color-brand-800: var(--color-blue-800); --color-brand-900: var(--color-blue-900); --color-brand-950: var(--color-blue-950); }
+[data-accent="teal"] { --color-brand-50: var(--color-teal-50); --color-brand-100: var(--color-teal-100); --color-brand-200: var(--color-teal-200); --color-brand-300: var(--color-teal-300); --color-brand-400: var(--color-teal-400); --color-brand-500: var(--color-teal-500); --color-brand-600: var(--color-teal-600); --color-brand-700: var(--color-teal-700); --color-brand-800: var(--color-teal-800); --color-brand-900: var(--color-teal-900); --color-brand-950: var(--color-teal-950); }
+[data-accent="emerald"] { --color-brand-50: var(--color-emerald-50); --color-brand-100: var(--color-emerald-100); --color-brand-200: var(--color-emerald-200); --color-brand-300: var(--color-emerald-300); --color-brand-400: var(--color-emerald-400); --color-brand-500: var(--color-emerald-500); --color-brand-600: var(--color-emerald-600); --color-brand-700: var(--color-emerald-700); --color-brand-800: var(--color-emerald-800); --color-brand-900: var(--color-emerald-900); --color-brand-950: var(--color-emerald-950); }
+[data-accent="rose"] { --color-brand-50: var(--color-rose-50); --color-brand-100: var(--color-rose-100); --color-brand-200: var(--color-rose-200); --color-brand-300: var(--color-rose-300); --color-brand-400: var(--color-rose-400); --color-brand-500: var(--color-rose-500); --color-brand-600: var(--color-rose-600); --color-brand-700: var(--color-rose-700); --color-brand-800: var(--color-rose-800); --color-brand-900: var(--color-rose-900); --color-brand-950: var(--color-rose-950); }
+[data-accent="orange"] { --color-brand-50: var(--color-orange-50); --color-brand-100: var(--color-orange-100); --color-brand-200: var(--color-orange-200); --color-brand-300: var(--color-orange-300); --color-brand-400: var(--color-orange-400); --color-brand-500: var(--color-orange-500); --color-brand-600: var(--color-orange-600); --color-brand-700: var(--color-orange-700); --color-brand-800: var(--color-orange-800); --color-brand-900: var(--color-orange-900); --color-brand-950: var(--color-orange-950); }
+
+@layer base { :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; } } /* a layer, so that outline-none on inputs with their own ring wins */
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
 /* answer typography */
 .prose-answer p { @apply my-2 first:mt-0 last:mb-0; }
 .prose-answer ul { @apply my-2 list-disc pl-5 space-y-1; }
 .prose-answer ol { @apply my-2 list-decimal pl-5 space-y-1; }
 .prose-answer strong { @apply font-semibold; }
 .prose-answer code { @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.85em] dark:bg-zinc-800; }
+.prose-answer table { @apply my-3 block overflow-x-auto text-[13px]; }
+.prose-answer th, .prose-answer td { @apply border-b border-zinc-200 px-3 py-1.5 text-left dark:border-zinc-800; }
+.prose-answer pre { @apply my-3 overflow-x-auto rounded-lg bg-zinc-100 p-3 dark:bg-zinc-900; }
 .prose-answer h1, .prose-answer h2, .prose-answer h3 { @apply mt-3 mb-1 font-semibold; }
 
 /* thin scrollbars */
 * { scrollbar-width: thin; scrollbar-color: rgb(161 161 170 / 0.4) transparent; }
+
+/* chart colors: first three slots of a palette validated for color-vision deficiencies, per mode */
+:root { --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; }
+.dark { --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; }
+.dark { color-scheme: dark; }

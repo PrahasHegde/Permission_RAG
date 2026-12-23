@@ -10,10 +10,11 @@ authorized to read. Unauthorized chunks never reach any model.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
-from typing import Any, Protocol
+from typing import Any, Iterable, Iterator, Protocol
 
 import httpx
 import ollama
@@ -36,6 +37,7 @@ class LLM(Protocol):
     hosted: bool
 
     def generate(self, messages: list[dict[str, str]]) -> str: ...
+    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]: ...
     def health(self) -> dict[str, Any]: ...
 
 
@@ -98,7 +100,21 @@ class OllamaLLM:
             resp = self.client.chat(model=self.model, messages=messages, options={"temperature": self.temperature})
         except (httpx.ConnectError, ConnectionError) as e:
             raise LLMError("Ollama is not running. Open the Ollama app and retry.") from e
-        return resp["message"]["content"]
+        except ollama.ResponseError as e:
+            raise LLMError(f"Ollama error: {e.error}") from e
+        return _strip_reasoning(resp["message"]["content"])
+
+    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
+        def parts() -> Iterator[str]:
+            for part in self.client.chat(model=self.model, messages=messages, stream=True,
+                                         options={"temperature": self.temperature}):
+                yield part["message"]["content"] or ""
+        try:
+            yield from _strip_reasoning_stream(parts())
+        except (httpx.TransportError, ConnectionError) as e:
+            raise LLMError("Lost the connection to Ollama. Check that the Ollama app is running and retry.") from e
+        except ollama.ResponseError as e:
+            raise LLMError(f"Ollama error: {e.error}") from e
 
     def health(self) -> dict[str, Any]:
         try:
@@ -154,11 +170,44 @@ class OpenAICompatLLM:
         self._model_checked = True
 
     def generate(self, messages: list[dict[str, str]]) -> str:
+        r = self._send(messages, stream=False)
+        return _strip_reasoning(r.json()["choices"][0]["message"]["content"] or "")
+
+    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
+        r = self._send(messages, stream=True)
+        try:
+            yield from _strip_reasoning_stream(self._deltas(r))
+        except httpx.HTTPError as e:
+            raise LLMError(f"Lost the connection to {self.provider} mid-answer ({type(e).__name__}).") from e
+        finally:
+            r.close()  # also stops generation when the user cancels
+
+    def _deltas(self, r: httpx.Response) -> Iterator[str]:
+        for line in r.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return
+            event = json.loads(data)
+            if event.get("error"):
+                raise LLMError(f"{self.provider} error: {_error_message(event)}")
+            for choice in event.get("choices", []):
+                yield choice.get("delta", {}).get("content") or ""
+
+    def _send(self, messages: list[dict[str, str]], stream: bool) -> httpx.Response:
+        """POST with retries. With stream=True the caller must close the returned response."""
         self._ensure_model()
         body = {"model": self.model, "messages": messages, "temperature": self.temperature}
+        if stream:
+            body["stream"] = True
         for attempt in range(self.max_retries + 1):
             try:
-                r = self._http.post(f"{self.base_url}/chat/completions", json=body)
+                req = self._http.build_request("POST", f"{self.base_url}/chat/completions", json=body)
+                r = self._http.send(req, stream=stream)
+                if r.status_code >= 400:
+                    r.read()
+                    r.close()
             except httpx.HTTPError as e:
                 raise LLMError(f"Could not reach {self.provider} ({type(e).__name__}). Check your internet connection.") from e
             if r.status_code == 429 or r.status_code >= 500:
@@ -173,7 +222,7 @@ class OpenAICompatLLM:
                 raise LLMError(f"{self.provider} rejected the API key (401). Check the API key in .env.")
             if r.status_code >= 400:
                 raise LLMError(f"{self.provider} error {r.status_code}: {_error_text(r)}")
-            return _strip_reasoning(r.json()["choices"][0]["message"]["content"] or "")
+            return r
         raise LLMError(f"{self.provider}: retries exhausted")
 
     def health(self) -> dict[str, Any]:
@@ -202,6 +251,37 @@ def _strip_reasoning(text: str) -> str:
     return re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip()
 
 
+def _strip_reasoning_stream(parts: Iterable[str]) -> Iterator[str]:
+    """_strip_reasoning for a stream, where a tag may be split across parts."""
+    open_tag, close_tag = "<think>", "</think>"
+    buf, thinking, started = "", False, False
+    for part in parts:
+        buf += part
+        out = ""
+        while True:
+            if thinking:
+                end = buf.find(close_tag)
+                if end < 0:
+                    buf = buf[-len(close_tag):]
+                    break
+                buf, thinking = buf[end + len(close_tag):], False
+            elif (start := buf.find(open_tag)) >= 0:
+                out += buf[:start]
+                buf, thinking = buf[start + len(open_tag):], True
+            else:  # hold back a tail that could be the start of a tag
+                held = next((n for n in range(min(len(buf), len(open_tag) - 1), 0, -1) if open_tag.startswith(buf[-n:])), 0)
+                out += buf[:len(buf) - held]
+                buf = buf[len(buf) - held:]
+                break
+        if not started:
+            out = out.lstrip()
+        if out:
+            started = True
+            yield out
+    if buf and not thinking:
+        yield buf
+
+
 def _retry_after(r: httpx.Response) -> float:
     try:
         return max(1.0, float(r.headers.get("retry-after", "2")))
@@ -211,7 +291,11 @@ def _retry_after(r: httpx.Response) -> float:
 
 def _error_text(r: httpx.Response) -> str:
     try:
-        err = r.json().get("error", {})
-        return err.get("message", str(err)) if isinstance(err, dict) else str(err)
+        return _error_message(r.json())
     except Exception:  # noqa: BLE001
         return r.text[:200]
+
+
+def _error_message(body: dict[str, Any]) -> str:
+    err = body.get("error", {})
+    return err.get("message", str(err)) if isinstance(err, dict) else str(err)

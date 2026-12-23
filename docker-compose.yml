@@ -1,0 +1,22 @@
+# App + Qdrant + Ollama. First run: see "Docker" in README.md.
+services:
+  app:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]  # put a TLS reverse proxy in front before exposing it further
+    env_file: [{path: .env, required: false}]
+    environment:
+      PRAG_QDRANT_URL: http://qdrant:6333
+      OLLAMA_HOST: http://ollama:11434
+      PRAG_DEMO_MODE: ${PRAG_DEMO_MODE:-0}
+    volumes: ["app:/storage"]
+    depends_on: [qdrant, ollama]
+    restart: unless-stopped
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    volumes: ["qdrant:/qdrant/storage"]
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+volumes: {app: {}, qdrant: {}, ollama: {}}

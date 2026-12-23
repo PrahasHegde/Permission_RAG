@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
+import uuid
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from prag.config import BASE_DIR, Settings
+from prag.db import Database
+from prag.identity import Directory
 from prag.ingest import load_documents
 from prag.services import build_services
 
@@ -47,6 +51,10 @@ class RecordingLLM:
         self.calls.append(messages)
         return "fake answer"
 
+    def stream(self, messages):
+        self.calls.append(messages)
+        yield from ["fake ", "answer"]
+
     def health(self):
         return {"provider": self.provider, "model": self.model, "hosted": False, "ok": True, "detail": None}
 
@@ -55,14 +63,35 @@ class RecordingLLM:
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def database(tmp_path):
+    """Where a test keeps its data: SQLite files, or a fresh PostgreSQL schema if PRAG_TEST_DATABASE_URL is set."""
+    url = os.getenv("PRAG_TEST_DATABASE_URL")
+    if not url:
+        yield lambda name: tmp_path / f"{name}.db"
+        return
+    import psycopg
+    schema = f"t_{uuid.uuid4().hex}"
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(f"CREATE SCHEMA {schema}")
+        yield lambda name: f"{url}?options=-csearch_path%3D{schema}"
+        c.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.fixture
+def settings(database, monkeypatch) -> Settings:
+    monkeypatch.setattr("prag.services._check", lambda s: None)  # PostgreSQL with an index in memory is fine for one process
     return replace(
         Settings.from_env(),
         users_file=BASE_DIR / "data" / "users.yaml",
         docs_dir=BASE_DIR / "data" / "docs",
         index_dir=None,  # in-memory Qdrant
         qdrant_url=None,
-        audit_db=tmp_path / "audit.db",
+        serverless=False,
+        public_demo=False,
+        audit_db=database("audit"),
+        app_db=database("app"),
+        min_similarity=0.0,  # the fake embedder's scores aren't comparable to a real model's
+        rate_limit_per_minute=0,
         top_k=5,
         demo_mode=False,
     )
@@ -75,7 +104,8 @@ def llm() -> RecordingLLM:
 
 @pytest.fixture
 def services(settings, llm):
+    Directory(Database(settings.app_db)).seed_from_yaml(settings.users_file, with_keys=True)  # normally demo mode only
     s = build_services(settings, embedder=FakeEmbedder(), llm=llm)
     for doc in load_documents(settings.docs_dir):
-        s.store.upsert_document(doc)
+        s.documents.import_file_document(doc)
     return s

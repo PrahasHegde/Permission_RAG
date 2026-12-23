@@ -12,6 +12,11 @@ if not exist ".venv\Scripts\python.exe" (
   python -m venv .venv || goto :fail
   ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt || goto :fail
 )
+".venv\Scripts\python.exe" -c "import pypdf, docx, multipart, jwt, cryptography" >nul 2>nul
+if errorlevel 1 (
+  echo [setup] installing new dependencies...
+  ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt || goto :fail
+)
 if not exist ".env" copy ".env.example" ".env" >nul
 
 REM ---- Web UI (React) ----
@@ -36,13 +41,14 @@ if errorlevel 1 (
   echo [info] Hosted LLM key found in .env.
 )
 
+set PRAG_DEMO_MODE=1
+
 REM ---- Index sample documents (first run only) ----
 if not exist "storage\qdrant" (
   echo [setup] indexing sample documents...
   ".venv\Scripts\python.exe" -m prag.cli ingest --reset || goto :fail
 )
 
-set PRAG_DEMO_MODE=1
 echo.
 echo   App:  http://127.0.0.1:%PORT%      (Ctrl+C to stop)
 echo.

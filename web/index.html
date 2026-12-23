@@ -5,11 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%234f46e5'/><path d='M8 11V8a4 4 0 1 1 8 0v3' stroke='white' stroke-width='2' fill='none'/><rect x='6' y='11' width='12' height='8' rx='2' fill='white'/></svg>" />
     <title>Permission-aware RAG</title>
-    <script>
-      // apply saved theme before paint (no flash)
-      const t = localStorage.getItem("prag-theme");
-      if (t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark");
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

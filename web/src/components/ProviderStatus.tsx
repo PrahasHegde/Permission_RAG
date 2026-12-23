@@ -3,7 +3,7 @@ import type { Health } from "../api";
 import { cn } from "./ui";
 
 const PROVIDER_NAMES: Record<string, string> = {
-  ollama: "Ollama (local)", groq: "Groq", openrouter: "OpenRouter", openai_compatible: "OpenAI-compatible",
+  ollama: "Ollama (local)", groq: "Groq", openrouter: "OpenRouter", ai_gateway: "Vercel AI Gateway", openai_compatible: "OpenAI-compatible",
 };
 
 export const providerName = (p?: string | null) => (p ? PROVIDER_NAMES[p] ?? p : "—");
@@ -17,14 +17,14 @@ function Dot({ ok }: { ok: boolean | undefined }) {
   );
 }
 
-export function ProviderPill({ health }: { health: Health | null }) {
+export function ProviderPill({ health }: { health: Health | null | undefined }) {
   const ok = health ? health.llm.ok && health.embeddings.ok : undefined;
   return (
     <div className="hidden items-center gap-2 rounded-full border border-zinc-200 px-3 py-1 text-xs text-zinc-600 md:flex dark:border-zinc-800 dark:text-zinc-400"
       title={health ? [health.llm.detail, health.embeddings.detail].filter(Boolean).join("\n") || "All systems operational" : "Server unreachable"}>
       <Dot ok={ok} />
       {health ? <><span className="font-medium text-zinc-800 dark:text-zinc-200">{health.llm.model}</span><span className="text-zinc-400">·</span>{providerName(health.llm.provider)}</>
-        : "server unreachable"}
+        : health === undefined ? "checking…" : "server unreachable"}
     </div>
   );
 }
@@ -61,7 +61,7 @@ export function ProviderCard({ health }: { health: Health | null }) {
         </p>
       ) : (
         <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer"
-          className="flex items-start gap-1.5 border-t border-zinc-200 pt-2 text-indigo-600 hover:underline dark:border-zinc-800 dark:text-indigo-400">
+          className="flex items-start gap-1.5 border-t border-zinc-200 pt-2 text-brand-600 hover:underline dark:border-zinc-800 dark:text-brand-400">
           <ExternalLink className="mt-0.5 size-3 shrink-0" />
           <span>Faster answers: add a free Groq key as <code>GROQ_API_KEY</code> in <code>.env</code></span>
         </a>

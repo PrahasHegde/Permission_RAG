@@ -1,0 +1,17 @@
+# Single sign-on with OpenID Connect. Copy to data/sso.yaml and restart. One entry per organization.
+# Register this redirect URI with your provider:  https://<your host>/auth/sso/callback
+acme:
+  label: Sign in with Microsoft
+  issuer: https://login.microsoftonline.com/<directory id>/v2.0   # Okta: https://<org>.okta.com   Google: https://accounts.google.com
+  client_id: 00000000-0000-0000-0000-000000000000
+  client_secret_env: ACME_SSO_SECRET      # name of the environment variable that holds the secret
+  groups_claim: groups                    # Entra ID sends group object IDs here unless configured otherwise
+  group_roles:                            # people in none of these groups can't sign in
+    Engineering: engineer
+    Finance: finance
+    IT Admins: admin
+  group_clearance:                        # the highest match wins
+    Finance: confidential
+  default_clearance: internal
+  link_existing: false                    # true: a matching username takes over an existing local account
+  sso_only: false                         # true: no more password sign-in for this organization

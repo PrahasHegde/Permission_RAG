@@ -36,39 +36,106 @@ class Settings:
     docs_dir: Path
     index_dir: Path | None  # embedded Qdrant folder; None = in-memory
     qdrant_url: str | None  # use a Qdrant server instead of the embedded store
-    audit_db: Path
+    qdrant_api_key: str | None
+    audit_db: Path | str  # a file, or a postgresql:// URL
+    app_db: Path | str  # accounts, documents, conversations; same choice
     ollama_host: str
     llm_provider: str  # "ollama" | "groq" | "openrouter" | "openai_compatible"
     llm_model: str
     llm_base_url: str | None
     llm_api_key: str | None
     llm_model_pinned: bool  # True when LLM_MODEL was set explicitly (never auto-substituted)
+    embed_provider: str  # "ollama" | "ai_gateway" | "openai_compatible"
     embed_model: str
+    embed_base_url: str
+    embed_api_key: str
     top_k: int
     audit_store_answer: bool
     demo_mode: bool  # exposes demo user API keys + access matrix to the UI. Never enable in production.
+    public_demo: bool  # demo mode made safe for strangers: read-only, visitors kept apart, daily limits
+    daily_questions: int  # public demo only: for everyone together
+    daily_questions_per_visitor: int  # public demo only: per network address
+    serverless: bool  # on Vercel: no background thread, HTTPS and client address come from the platform
+    cron_secret: str
+    min_similarity: float  # chunks less similar than this never reach the prompt
+    lexical_max_chunks: int  # keyword search is skipped for users who can read more chunks than this
+    session_hours: float
+    rate_limit_per_minute: int  # questions per user; 0 disables
+    max_upload_mb: int
+    sso_file: Path
+    public_url: str | None  # e.g. https://rag.example.com; needed for SSO behind a proxy that changes Host
+    audit_webhook_url: str | None
+    audit_webhook_secret: str
+    allowed_origins: tuple[str, ...]  # extra origins allowed to send writes, e.g. behind a proxy
 
     @classmethod
     def from_env(cls) -> "Settings":
         storage = Path(os.getenv("PRAG_STORAGE_DIR", BASE_DIR / "storage"))
         provider, model, base_url, key = _resolve_llm()
+        serverless = bool(os.getenv("VERCEL"))
+        embed_provider, embed_model, embed_url, embed_key = _resolve_embedder(serverless)
+        # DATABASE_URL is what Vercel's Postgres integrations set. Elsewhere it could belong to another program.
+        database = os.getenv("PRAG_DATABASE_URL") or (serverless and (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL"))) or None
+        public_demo = _bool(os.getenv("PRAG_PUBLIC_DEMO"))
         return cls(
             users_file=Path(os.getenv("PRAG_USERS_FILE", BASE_DIR / "data" / "users.yaml")),
             docs_dir=Path(os.getenv("PRAG_DOCS_DIR", BASE_DIR / "data" / "docs")),
-            index_dir=storage / "qdrant",
+            index_dir=None if database or serverless else storage / "qdrant",
             qdrant_url=os.getenv("PRAG_QDRANT_URL") or None,
-            audit_db=storage / "audit.db",
+            qdrant_api_key=os.getenv("PRAG_QDRANT_API_KEY") or None,
+            audit_db=database or storage / "audit.db",
+            app_db=database or storage / "app.db",
             ollama_host=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
             llm_provider=provider,
             llm_model=model,
             llm_base_url=base_url,
             llm_api_key=key,
             llm_model_pinned=bool(os.getenv("LLM_MODEL") or os.getenv("PRAG_LLM_MODEL")),
-            embed_model=os.getenv("PRAG_EMBED_MODEL", "nomic-embed-text"),
+            embed_provider=embed_provider,
+            embed_model=embed_model,
+            embed_base_url=embed_url,
+            embed_api_key=embed_key,
             top_k=int(os.getenv("PRAG_TOP_K", "5")),
             audit_store_answer=_bool(os.getenv("PRAG_AUDIT_STORE_ANSWER")),
-            demo_mode=_bool(os.getenv("PRAG_DEMO_MODE")),
+            demo_mode=public_demo or _bool(os.getenv("PRAG_DEMO_MODE")),
+            public_demo=public_demo,
+            daily_questions=int(os.getenv("PRAG_DAILY_QUESTIONS", "300")),
+            daily_questions_per_visitor=int(os.getenv("PRAG_DAILY_QUESTIONS_PER_VISITOR", "40")),
+            serverless=serverless,
+            cron_secret=os.getenv("CRON_SECRET", ""),
+            min_similarity=float(os.getenv("PRAG_MIN_SIMILARITY") or _default_cutoff(embed_model)),
+            lexical_max_chunks=int(os.getenv("PRAG_LEXICAL_MAX_CHUNKS", "5000")),
+            session_hours=float(os.getenv("PRAG_SESSION_HOURS", "12")),
+            rate_limit_per_minute=int(os.getenv("PRAG_RATE_LIMIT_PER_MINUTE", "30")),
+            max_upload_mb=int(os.getenv("PRAG_MAX_UPLOAD_MB", "20")),
+            sso_file=Path(os.getenv("PRAG_SSO_FILE", BASE_DIR / "data" / "sso.yaml")),
+            public_url=(os.getenv("PRAG_PUBLIC_URL") or "").rstrip("/") or None,
+            audit_webhook_url=os.getenv("PRAG_AUDIT_WEBHOOK_URL") or None,
+            audit_webhook_secret=os.getenv("PRAG_AUDIT_WEBHOOK_SECRET", ""),
+            allowed_origins=tuple(o.strip().rstrip("/") for o in os.getenv("PRAG_ALLOWED_ORIGINS", "").split(",") if o.strip()),
         )
+
+
+def _resolve_embedder(serverless: bool) -> tuple[str, str, str, str]:
+    """(provider, model, base URL, key). Local Ollama unless told otherwise, or on Vercel, where it can't run."""
+    provider = (os.getenv("PRAG_EMBED_PROVIDER") or ("ai_gateway" if serverless else "ollama")).strip().lower()
+    model = os.getenv("PRAG_EMBED_MODEL")
+    if provider == "ollama":
+        return provider, model or "nomic-embed-text", "", ""
+    if provider == "ai_gateway":
+        return provider, model or "alibaba/qwen3-embedding-0.6b", "https://ai-gateway.vercel.sh/v1", os.getenv("AI_GATEWAY_API_KEY", "")
+    if provider == "openai_compatible":
+        return provider, model or "", os.getenv("PRAG_EMBED_BASE_URL", ""), os.getenv("PRAG_EMBED_API_KEY", "")
+    raise ValueError(f"unknown PRAG_EMBED_PROVIDER {provider!r}; use ollama, ai_gateway or openai_compatible")
+
+
+def _default_cutoff(embed_model: str) -> float:
+    """Similarity scales differ per model. For nomic-embed-text, right answers on the sample
+    documents scored 0.45-0.80 and unrelated questions 0.43-0.55. The ranges overlap, so the
+    default only drops clear misses: losing a right answer is worse than an extra passage."""
+    if "qwen3-embedding" in embed_model:  # right answers 0.40-0.71, unrelated questions below 0.19, wrong documents up to 0.36
+        return 0.35
+    return 0.44 if "nomic-embed-text" in embed_model else 0.0
 
 
 def _resolve_llm() -> tuple[str, str, str | None, str | None]:

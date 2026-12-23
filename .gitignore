@@ -4,3 +4,4 @@ __pycache__/
 storage/
 .env
 web/node_modules/
+data/sso.yaml

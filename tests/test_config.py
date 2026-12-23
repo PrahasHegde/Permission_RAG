@@ -37,3 +37,11 @@ def test_openrouter_requires_model(monkeypatch):
     assert s.llm_provider == "openrouter"
     with pytest.raises(ValueError, match="LLM_MODEL"):
         build_llm(s)
+
+
+def test_dependency_lists_match():
+    import tomllib
+
+    from prag.config import BASE_DIR
+    listed = tomllib.loads((BASE_DIR / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert sorted(listed) == sorted((BASE_DIR / "requirements.txt").read_text().split())

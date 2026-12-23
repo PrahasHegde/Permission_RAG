@@ -81,3 +81,18 @@ def test_pinned_model_is_never_substituted():
 def test_reasoning_blocks_are_stripped():
     out = make(lambda req: httpx.Response(200, json=ok_body("<think>secret chain of thought</think>\nThe answer [acme-handbook]"))).generate([])
     assert out == "The answer [acme-handbook]"
+
+
+def test_streaming_parses_sse_and_retries_before_the_first_token(monkeypatch):
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: None)
+    sse = ('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'
+           ': ping\n\ndata: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: {"choices":[]}\n\ndata: [DONE]\n\n')
+    calls = iter([httpx.Response(429, headers={"retry-after": "1"}, json={}), httpx.Response(200, text=sse)])
+    assert list(make(lambda req: next(calls)).stream([])) == ["Hel", "lo"]
+
+
+def test_streaming_errors_are_friendly():
+    with pytest.raises(LLMError, match="rejected the API key"):
+        list(make(lambda req: httpx.Response(401, json={})).stream([]))
+    with pytest.raises(LLMError, match="overloaded"):
+        list(make(lambda req: httpx.Response(200, text='data: {"error":{"message":"overloaded"}}\n\n')).stream([]))

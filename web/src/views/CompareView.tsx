@@ -1,10 +1,12 @@
 import { CheckCircle2, Lock, Play, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api, uid, type Health, type QueryResponse, type User } from "../api";
-import { Markdown } from "../components/Markdown";
+import { Markdown, type Cites } from "../components/Markdown";
 import { Avatar, Button, Card, ClassBadge, cn, inputCls, PageHeader, RoleBadges, TypingDots } from "../components/ui";
 
 type Result = { state: "queued" | "running" } | { state: "done"; r: QueryResponse } | { state: "error"; error: string };
+
+const cites = (r: QueryResponse): Cites => new Map([...new Map(r.sources.map((s) => [s.doc_id, s.title]))].map(([id, title], i) => [id, { n: i + 1, title }]));
 
 const PRESETS = [
   "What are the salary bands for senior engineers?",
@@ -63,7 +65,7 @@ export function CompareView({ users, health }: { users: User[]; health: Health |
         <div className="mt-3 flex flex-wrap gap-2">
           {PRESETS.map((p) => (
             <button key={p} onClick={() => setQ(p)} className={cn("rounded-full px-3 py-1 text-xs ring-1 ring-inset transition",
-              q === p ? "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/30" : "text-zinc-600 ring-zinc-200 hover:bg-zinc-50 dark:text-zinc-400 dark:ring-zinc-800 dark:hover:bg-zinc-800")}>
+              q === p ? "bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/10 dark:text-brand-300 dark:ring-brand-500/30" : "text-zinc-600 ring-zinc-200 hover:bg-zinc-50 dark:text-zinc-400 dark:ring-zinc-800 dark:hover:bg-zinc-800")}>
               {p}
             </button>
           ))}
@@ -101,7 +103,7 @@ export function CompareView({ users, health }: { users: User[]; health: Health |
                 {res?.state === "error" && <p className="text-sm text-rose-600">{res.error}</p>}
                 {res?.state === "done" && (denied
                   ? <p className="text-sm text-zinc-500 italic">{res.r.answer}</p>
-                  : <Markdown text={res.r.answer} />)}
+                  : <Markdown text={res.r.answer} cites={cites(res.r)} />)}
               </div>
               {res?.state === "done" && (
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 px-4 py-2.5 text-[11px] text-zinc-500 dark:border-zinc-800">

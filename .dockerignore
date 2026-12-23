@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+.vscode
+.pytest_cache
+**/__pycache__
+storage
+web/node_modules
+prag/static/dist
+data/sso.yaml

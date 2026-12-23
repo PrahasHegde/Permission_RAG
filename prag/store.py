@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -45,11 +46,16 @@ def compile_filter(spec: dict[str, Any]) -> qm.Filter:
     )
 
 
+def _chunk(p: dict[str, Any], distance: float) -> RetrievedChunk:
+    return RetrievedChunk(chunk_id=p["chunk_id"], doc_id=p["doc_id"], title=p["title"], text=p["text"],
+                          acl=acl_from_payload(p), distance=distance)  # cosine distance
+
+
 class VectorStore:
-    def __init__(self, path: Path | str | None, embedder: Embedder, url: str | None = None, namespace: str = ""):
+    def __init__(self, path: Path | str | None, embedder: Embedder, url: str | None = None, namespace: str = "", api_key: str | None = None):
         self.remote = bool(url)
         if url:
-            self.client = QdrantClient(url=url)
+            self.client = QdrantClient(url=url, api_key=api_key)
         elif path is None:
             self.client = QdrantClient(location=":memory:")
         else:
@@ -64,6 +70,7 @@ class VectorStore:
                 ) from e
         self.embedder = embedder
         self.namespace = namespace
+        self._embed_query = lru_cache(maxsize=256)(embedder.embed_query)  # a question is embedded once, not per search
         self._lock = threading.RLock()  # embedded Qdrant is not safe for concurrent writers
 
     def _name(self, tenant_id: str) -> str:
@@ -85,21 +92,23 @@ class VectorStore:
     def _doc_filter(doc_id: str) -> qm.Filter:
         return qm.Filter(must=[qm.FieldCondition(key="doc_id", match=qm.MatchValue(value=doc_id))])
 
-    def upsert_document(self, doc: Document) -> int:
-        """(Re)index a document. Old chunks are deleted first so ACL changes take effect."""
+    def prepare(self, doc: Document) -> list[tuple[str, list[float]]]:
+        """Chunk and embed a document without touching the index."""
         chunks = chunk_text(doc.text)
         vectors = self.embedder.embed_documents([f"{doc.title}\n\n{c}" for c in chunks]) if chunks else []
+        return list(zip(chunks, vectors))
+
+    def write(self, doc: Document, prepared: list[tuple[str, list[float]]]) -> int:
+        """Replace a document's chunks. Old ones are deleted first so ACL changes take effect."""
         with self._lock:
-            name = self._name(doc.acl.tenant_id)
-            if self.client.collection_exists(name):
-                self.client.delete(name, points_selector=qm.FilterSelector(filter=self._doc_filter(doc.doc_id)), wait=True)
-            if not chunks:
+            self.delete_document(doc.acl.tenant_id, doc.doc_id)
+            if not prepared:
                 return 0
-            name = self._ensure_collection(doc.acl.tenant_id, len(vectors[0]))
+            name = self._ensure_collection(doc.acl.tenant_id, len(prepared[0][1]))
             base = acl_to_payload(doc.acl)
             rev = uuid.uuid4().hex[:8]
             points = []
-            for i, (text, vec) in enumerate(zip(chunks, vectors)):
+            for i, (text, vec) in enumerate(prepared):
                 chunk_id = f"{doc.doc_id}::{i}"
                 points.append(qm.PointStruct(
                     id=str(uuid.uuid5(_ID_NS, f"{doc.acl.tenant_id}/{chunk_id}/{rev}")),
@@ -108,7 +117,11 @@ class VectorStore:
                              "chunk_index": i, "text": text},
                 ))
             self.client.upsert(name, points=points, wait=True)
-        return len(chunks)
+        return len(prepared)
+
+    def upsert_document(self, doc: Document) -> int:
+        """(Re)index a document directly. The app goes through DocumentService, which also keeps versions."""
+        return self.write(doc, self.prepare(doc))
 
     def delete_document(self, tenant_id: str, doc_id: str) -> None:
         with self._lock:
@@ -117,26 +130,61 @@ class VectorStore:
                 self.client.delete(name, points_selector=qm.FilterSelector(filter=self._doc_filter(doc_id)), wait=True)
 
     def search(self, user: User, query: str, k: int) -> tuple[list[RetrievedChunk], dict[str, Any]]:
+        """The k authorized chunks nearest to the query, best first."""
+        return self._query(user, query, k)
+
+    def score(self, user: User, query: str, chunk_ids: list[str]) -> list[RetrievedChunk]:
+        """Similarity of specific chunks to the query. The access filter still applies."""
+        only = qm.FieldCondition(key="chunk_id", match=qm.MatchAny(any=chunk_ids))
+        return self._query(user, query, len(chunk_ids), only)[0] if chunk_ids else []
+
+    def _query(self, user: User, query: str, k: int, extra: qm.FieldCondition | None = None):
         spec = build_retrieval_filter(user)
-        qvec = self.embedder.embed_query(query)
+        flt = compile_filter(spec)
+        if extra is not None:
+            flt.must.append(extra)
+        qvec = self._embed_query(query)
         with self._lock:
             name = self._name(user.tenant_id)
             if not self.client.collection_exists(name):
                 return [], spec
-            hits = self.client.query_points(name, query=qvec, query_filter=compile_filter(spec),
-                                            limit=k, with_payload=True).points
-        out = [
-            RetrievedChunk(
-                chunk_id=h.payload["chunk_id"],
-                doc_id=h.payload["doc_id"],
-                title=h.payload["title"],
-                text=h.payload["text"],
-                acl=acl_from_payload(h.payload),
-                distance=round(1.0 - float(h.score), 6),  # cosine distance
-            )
-            for h in hits
-        ]
-        return out, spec
+            hits = self.client.query_points(name, query=qvec, query_filter=flt, limit=k, with_payload=True).points
+        return [_chunk(h.payload, round(1.0 - float(h.score), 6)) for h in hits], spec
+
+    def authorized_chunks(self, user: User, limit: int) -> list[RetrievedChunk] | None:
+        """Every chunk this user may read, for keyword scoring; None if there are more than `limit`."""
+        flt = compile_filter(build_retrieval_filter(user))
+        out: list[RetrievedChunk] = []
+        with self._lock:
+            name = self._name(user.tenant_id)
+            if not self.client.collection_exists(name):
+                return []
+            if self.client.count(name, count_filter=flt, exact=True).count > limit:
+                return None
+            offset = None
+            while True:
+                pts, offset = self.client.scroll(name, scroll_filter=flt, limit=512, offset=offset,
+                                                 with_payload=True, with_vectors=False)
+                out.extend(_chunk(p.payload, 1.0) for p in pts)
+                if offset is None:
+                    return out
+
+    def tenants(self) -> list[str]:
+        prefix = f"{self.namespace}tenant_"
+        with self._lock:
+            return sorted(c.name[len(prefix):] for c in self.client.get_collections().collections if c.name.startswith(prefix))
+
+    def document_text(self, tenant_id: str, doc_id: str) -> str:
+        """Rebuild a document's text from its chunks. Operator use (no access filter)."""
+        parts: list[tuple[int, str]] = []
+        with self._lock:
+            offset = None
+            while True:
+                pts, offset = self.client.scroll(self._name(tenant_id), scroll_filter=self._doc_filter(doc_id), limit=256,
+                                                 offset=offset, with_payload=True, with_vectors=False)
+                parts.extend((p.payload["chunk_index"], p.payload["text"]) for p in pts)
+                if offset is None:
+                    return "\n\n".join(text for _, text in sorted(parts))
 
     def list_documents(self, tenant_id: str) -> list[tuple[str, str, AccessControl, int]]:
         """(doc_id, title, AccessControl, chunk_count) for every document in a tenant. Admin/demo use."""

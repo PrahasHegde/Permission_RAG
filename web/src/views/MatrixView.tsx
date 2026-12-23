@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { uid, type Matrix, type User } from "../api";
 import { Avatar, Badge, Button, Card, ClassBadge, cn, PageHeader, Spinner } from "../components/ui";
 
-export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matrix: Matrix | null; current: User; onSelectUser: (u: User) => void; onRefresh: () => void }) {
+export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matrix: Matrix | null; current: User; onSelectUser?: (u: User) => void; onRefresh: () => void }) {
   if (!matrix) return <div className="flex justify-center p-20"><Spinner className="size-6" /></div>;
   const { users, documents } = matrix;
   const tenants = [...new Set(documents.map((d) => d.tenant_id))];
@@ -12,7 +12,7 @@ export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matri
     <div className="mx-auto max-w-7xl p-6">
       <PageHeader
         title="Access matrix"
-        description={<>Computed by <code className="rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">can_access()</code>, the same policy the post-check uses. Click a user to act as them.</>}
+        description={<>Computed by <code className="rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">can_access()</code>, the same policy the post-check uses. {onSelectUser ? " Click a user to act as them." : " Documents above your clearance aren't listed."}</>}
         actions={<Button size="sm" onClick={onRefresh}><RefreshCw className="size-3.5" />Refresh</Button>}
       />
       <Card className="overflow-hidden">
@@ -26,8 +26,8 @@ export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matri
                   const active = uid(u) === uid(current);
                   return (
                     <th key={uid(u)} className="px-2 py-2">
-                      <button onClick={() => onSelectUser(u)}
-                        className={cn("mx-auto flex flex-col items-center gap-1 rounded-lg px-2 py-1.5 transition hover:bg-white dark:hover:bg-zinc-800", active && "bg-indigo-50 ring-1 ring-indigo-200 dark:bg-indigo-500/10 dark:ring-indigo-500/30")}>
+                      <button disabled={!onSelectUser} onClick={() => onSelectUser?.(u)}
+                        className={cn("mx-auto flex flex-col items-center gap-1 rounded-lg px-2 py-1.5 transition hover:bg-white dark:hover:bg-zinc-800", active && "bg-brand-50 ring-1 ring-brand-200 dark:bg-brand-500/10 dark:ring-brand-500/30")}>
                         <Avatar user={u} size="sm" />
                         <span className="text-xs font-medium">{u.user_id}</span>
                         <ClassBadge value={u.clearance} />
@@ -40,8 +40,8 @@ export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matri
             <tbody>
               {tenants.map((t) => (
                 <Fragment key={t}>
-                  <tr className="bg-indigo-50/40 dark:bg-indigo-500/5">
-                    <td colSpan={2 + users.length} className="px-4 py-1.5 text-[11px] font-semibold tracking-wider text-indigo-600 uppercase dark:text-indigo-400">Tenant · {t}</td>
+                  <tr className="bg-brand-50/40 dark:bg-brand-500/5">
+                    <td colSpan={2 + users.length} className="px-4 py-1.5 text-[11px] font-semibold tracking-wider text-brand-600 uppercase dark:text-brand-400">Tenant · {t}</td>
                   </tr>
                   {documents.filter((d) => d.tenant_id === t).map((d) => (
                     <tr key={d.doc_id} className="group border-b border-zinc-100 last:border-0 hover:bg-zinc-50/60 dark:border-zinc-800/70 dark:hover:bg-zinc-800/30">
@@ -59,13 +59,13 @@ export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matri
                         const ok = d.access[uid(u)];
                         const active = uid(u) === uid(current);
                         return (
-                          <td key={uid(u)} className={cn("px-2 py-3 text-center", active && "bg-indigo-50/40 dark:bg-indigo-500/5")}>
+                          <td key={uid(u)} className={cn("px-2 py-3 text-center", active && "bg-brand-50/40 dark:bg-brand-500/5")}>
                             {ok ? (
-                              <span className="inline-flex size-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400" title="can read">
+                              <span className="inline-flex size-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400" title={`${u.user_id}: ${d.reasons[uid(u)]}`}>
                                 <Check className="size-3.5" strokeWidth={3} />
                               </span>
                             ) : (
-                              <span className="inline-flex size-6 items-center justify-center text-zinc-300 dark:text-zinc-700" title="denied"><Minus className="size-3.5" /></span>
+                              <span className="inline-flex size-6 items-center justify-center text-zinc-300 dark:text-zinc-700" title={`${u.user_id}: ${d.reasons[uid(u)]}`}><Minus className="size-3.5" /></span>
                             )}
                           </td>
                         );
@@ -79,7 +79,7 @@ export function MatrixView({ matrix, current, onSelectUser, onRefresh }: { matri
         </div>
       </Card>
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-500">
-        <span>Rule: same tenant <b>and</b> clearance ≥ classification <b>and</b> (role match <b>or</b> explicit user grant)</span>
+        <span>Rule: same tenant <b>and</b> clearance ≥ classification <b>and</b> (role match <b>or</b> explicit user grant). Hover a cell for the reason.</span>
       </div>
     </div>
   );

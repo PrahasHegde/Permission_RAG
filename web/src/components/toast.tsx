@@ -18,12 +18,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const icons = {
     success: <CheckCircle2 className="size-5 text-emerald-500" />,
     error: <XCircle className="size-5 text-rose-500" />,
-    info: <Info className="size-5 text-indigo-500" />,
+    info: <Info className="size-5 text-brand-500" />,
   };
   return (
     <Ctx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2">
+      <div className="pointer-events-none fixed top-16 right-4 z-50 flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2">
         {toasts.map((t) => (
           <div key={t.id} className={cn("pointer-events-auto flex animate-fade-in gap-3 rounded-xl border bg-white p-3.5 shadow-lg dark:bg-zinc-900",
             t.tone === "error" ? "border-rose-200 dark:border-rose-900" : "border-zinc-200 dark:border-zinc-800")}>

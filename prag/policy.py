@@ -25,6 +25,21 @@ def can_access(user: User, acl: AccessControl) -> bool:
     return user.user_id in acl.allowed_users
 
 
+def explain_access(user: User, acl: AccessControl) -> str:
+    """Why can_access() says yes or no, for admins. Checks run in the same order."""
+    if user.tenant_id != acl.tenant_id:
+        return "different tenant"
+    if user.clearance < acl.classification:
+        return f"{user.clearance.label} clearance is below {acl.classification.label}"
+    if ANY_ROLE in acl.allowed_roles:
+        return "open to every role"
+    if shared := user.roles & acl.allowed_roles:
+        return f"has role {', '.join(sorted(shared))}"
+    if user.user_id in acl.allowed_users:
+        return "granted by name"
+    return f"has none of the allowed roles ({', '.join(sorted(acl.allowed_roles)) or 'none'})"
+
+
 # --- payload encoding --------------------------------------------------------
 # Stored on every chunk. Lists are stored as real arrays; the vector store matches
 # "any of" against them natively. Identifiers are validated (models.check_ident).

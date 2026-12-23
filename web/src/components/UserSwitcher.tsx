@@ -49,14 +49,14 @@ export function UserSwitcher({ users, current, onChange }: { users: User[]; curr
                   const active = current && uid(current) === uid(u);
                   return (
                     <button key={uid(u)} onClick={() => { onChange(u); setOpen(false); }}
-                      className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800", active && "bg-indigo-50/60 dark:bg-indigo-500/10")}>
+                      className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800", active && "bg-brand-50/60 dark:bg-brand-500/10")}>
                       <Avatar user={u} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium">{u.user_id}</div>
                         <div className="mt-0.5 flex flex-wrap gap-1">{u.roles.map((r) => <Badge key={r}>{r}</Badge>)}</div>
                       </div>
                       <ClassBadge value={u.clearance} />
-                      <Check className={cn("size-4 text-indigo-600", !active && "invisible")} />
+                      <Check className={cn("size-4 text-brand-600", !active && "invisible")} />
                     </button>
                   );
                 })}
